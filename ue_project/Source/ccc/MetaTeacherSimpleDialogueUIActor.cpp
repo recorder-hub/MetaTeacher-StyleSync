@@ -693,7 +693,6 @@ TSharedRef<SButton> MakeSimpleSlateStyleButton(
 
 TSharedRef<SWidget> BuildSimpleSlateOverlay(AMetaTeacherSimpleDialogueUIActor* Owner)
 {
-	TWeakObjectPtr<AMetaTeacherSimpleDialogueUIActor> OwnerWeak(Owner);
 	return SNew(SOverlay)
 	+ SOverlay::Slot()
 	.HAlign(HAlign_Right)
@@ -757,69 +756,6 @@ TSharedRef<SWidget> BuildSimpleSlateOverlay(AMetaTeacherSimpleDialogueUIActor* O
 				]
 			]
 		]
-	]
-	+ SOverlay::Slot()
-	.HAlign(HAlign_Left)
-	.VAlign(VAlign_Bottom)
-	.Padding(FMargin(24.0f, 0.0f, 0.0f, 28.0f))
-	[
-		SNew(SBox)
-		.WidthOverride(176.0f)
-		[
-			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
-			.BorderBackgroundColor(FLinearColor(0.025f, 0.030f, 0.038f, 0.88f))
-			.Padding(FMargin(12.0f, 10.0f))
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("Teacher Style")))
-					.ColorAndOpacity(FSlateColor(FLinearColor(0.93f, 0.95f, 0.98f, 1.0f)))
-					.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 12))
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(0.0f, 3.0f, 0.0f, 8.0f))
-				[
-					SAssignNew(GMetaTeacherSimpleSlateStyleText, STextBlock)
-					.Text(FText::FromString(Owner ? Owner->GetTeacherStyleDisplayName(Owner->SelectedTeacherStyle) : TEXT("Calm Explain")))
-					.ColorAndOpacity(FSlateColor(FLinearColor(0.77f, 0.84f, 0.94f, 1.0f)))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 7.0f))
-				[
-					MakeSimpleSlateStyleButton(TEXT("Calm"), TEXT("calm_explain"), FLinearColor(0.08f, 0.26f, 0.34f, 1.0f), OwnerWeak)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 7.0f))
-				[
-					MakeSimpleSlateStyleButton(TEXT("Smile"), TEXT("encouraging_smile"), FLinearColor(0.10f, 0.36f, 0.20f, 1.0f), OwnerWeak)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 7.0f))
-				[
-					MakeSimpleSlateStyleButton(TEXT("Question"), TEXT("questioning_prompt"), FLinearColor(0.26f, 0.20f, 0.46f, 1.0f), OwnerWeak)
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.0f, 0.0f, 0.0f, 7.0f))
-				[
-					MakeSimpleSlateStyleButton(TEXT("Serious"), TEXT("correction_serious"), FLinearColor(0.42f, 0.16f, 0.15f, 1.0f), OwnerWeak)
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					MakeSimpleSlateStyleButton(TEXT("Thinking"), TEXT("thinking_pause"), FLinearColor(0.24f, 0.27f, 0.32f, 1.0f), OwnerWeak)
-				]
-			]
-		]
-	]
-	+ SOverlay::Slot()
-	.HAlign(HAlign_Left)
-	.VAlign(VAlign_Top)
-	.Padding(FMargin(28.0f, 150.0f, 0.0f, 0.0f))
-	[
-		SAssignNew(GMetaTeacherSimpleSlateStatusText, STextBlock)
-		.Text(FText::FromString(TEXT("Idle")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.72f, 0.92f, 1.0f, 1.0f)))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 14))
 	];
 }
 }
@@ -906,55 +842,6 @@ void UMetaTeacherSimpleDialogueWidget::BuildWidgetTree()
 	SendText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 	SendText->SetJustification(ETextJustify::Center);
 	SendButton->AddChild(SendText);
-
-	UBorder* StylePanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("StylePanel"));
-	StylePanel->SetBrushColor(FLinearColor(0.025f, 0.030f, 0.038f, 0.88f));
-	StylePanel->SetPadding(FMargin(12.0f, 10.0f));
-	Root->AddChild(StylePanel);
-	if (UCanvasPanelSlot* StyleSlot = Cast<UCanvasPanelSlot>(StylePanel->Slot))
-	{
-		StyleSlot->SetAnchors(FAnchors(0.0f, 1.0f, 0.0f, 1.0f));
-		StyleSlot->SetAlignment(FVector2D(0.0f, 1.0f));
-		StyleSlot->SetOffsets(FMargin(24.0f, -28.0f, 176.0f, 246.0f));
-	}
-
-	UVerticalBox* StyleBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("StyleBox"));
-	StylePanel->SetContent(StyleBox);
-
-	UTextBlock* StyleTitle = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StyleTitle"));
-	StyleTitle->SetText(FText::FromString(TEXT("Teacher Style")));
-	StyleTitle->SetColorAndOpacity(FSlateColor(FLinearColor(0.93f, 0.95f, 0.98f, 1.0f)));
-	StyleBox->AddChildToVerticalBox(StyleTitle);
-
-	StyleLabelText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ActiveStyleText"));
-	StyleLabelText->SetText(FText::FromString(TEXT("Calm Explain")));
-	StyleLabelText->SetColorAndOpacity(FSlateColor(FLinearColor(0.77f, 0.84f, 0.94f, 1.0f)));
-	StyleBox->AddChildToVerticalBox(StyleLabelText);
-	if (UVerticalBoxSlot* LabelSlot = Cast<UVerticalBoxSlot>(StyleLabelText->Slot))
-	{
-		LabelSlot->SetPadding(FMargin(0.0f, 3.0f, 0.0f, 8.0f));
-	}
-
-	UButton* CalmButton = AddStyleButton(StyleBox, TEXT("Calm"), FLinearColor(0.08f, 0.26f, 0.34f, 1.0f));
-	UButton* SmileButton = AddStyleButton(StyleBox, TEXT("Smile"), FLinearColor(0.10f, 0.36f, 0.20f, 1.0f));
-	UButton* QuestionButton = AddStyleButton(StyleBox, TEXT("Question"), FLinearColor(0.26f, 0.20f, 0.46f, 1.0f));
-	UButton* SeriousButton = AddStyleButton(StyleBox, TEXT("Serious"), FLinearColor(0.42f, 0.16f, 0.15f, 1.0f));
-	UButton* ThinkingButton = AddStyleButton(StyleBox, TEXT("Thinking"), FLinearColor(0.24f, 0.27f, 0.32f, 1.0f));
-	CalmButton->OnClicked.AddDynamic(this, &UMetaTeacherSimpleDialogueWidget::HandleCalmClicked);
-	SmileButton->OnClicked.AddDynamic(this, &UMetaTeacherSimpleDialogueWidget::HandleSmileClicked);
-	QuestionButton->OnClicked.AddDynamic(this, &UMetaTeacherSimpleDialogueWidget::HandleQuestionClicked);
-	SeriousButton->OnClicked.AddDynamic(this, &UMetaTeacherSimpleDialogueWidget::HandleSeriousClicked);
-	ThinkingButton->OnClicked.AddDynamic(this, &UMetaTeacherSimpleDialogueWidget::HandleThinkingClicked);
-
-	StatusText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("StatusText"));
-	StatusText->SetText(FText::FromString(TEXT("Idle")));
-	StatusText->SetColorAndOpacity(FSlateColor(FLinearColor(0.72f, 0.92f, 1.0f, 1.0f)));
-	Root->AddChild(StatusText);
-	if (UCanvasPanelSlot* StatusSlot = Cast<UCanvasPanelSlot>(StatusText->Slot))
-	{
-		StatusSlot->SetAnchors(FAnchors(0.0f, 0.0f, 0.0f, 0.0f));
-		StatusSlot->SetOffsets(FMargin(28.0f, 150.0f, 740.0f, 36.0f));
-	}
 
 	AddChatLine(TEXT("Teacher"), TEXT("Hello, I am ready. Ask me a question."));
 }
