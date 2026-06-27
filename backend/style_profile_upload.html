@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MetaTeacher Style Setup</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f8;
+      --panel: #ffffff;
+      --ink: #1d2733;
+      --muted: #657181;
+      --line: #d9e0e7;
+      --accent: #2776c9;
+      --ok: #1f8a5b;
+      --warn: #b36b00;
+      --bad: #b33a3a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.5 "Segoe UI", Arial, sans-serif;
+    }
+    main {
+      max-width: 860px;
+      margin: 48px auto;
+      padding: 0 20px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 24px;
+      box-shadow: 0 10px 30px rgba(17, 28, 45, 0.06);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+    }
+    p {
+      margin: 0 0 18px;
+      color: var(--muted);
+    }
+    form {
+      display: grid;
+      gap: 14px;
+      margin: 20px 0 24px;
+    }
+    input[type="file"] {
+      width: 100%;
+      padding: 14px;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      background: #fbfcfd;
+    }
+    button {
+      width: fit-content;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 16px;
+      background: var(--accent);
+      color: white;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button[disabled] {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    .status {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #fbfcfd;
+    }
+    .status.ok { border-color: rgba(31, 138, 91, 0.35); }
+    .status.warn { border-color: rgba(179, 107, 0, 0.35); }
+    .status.bad { border-color: rgba(179, 58, 58, 0.35); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .metric {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      background: #fbfcfd;
+    }
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .metric strong {
+      display: block;
+      margin-top: 4px;
+      font-size: 18px;
+    }
+    code {
+      display: block;
+      margin-top: 8px;
+      padding: 10px;
+      overflow-wrap: anywhere;
+      border-radius: 6px;
+      background: #f0f3f7;
+      color: #314053;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="panel">
+      <h1>教师风格提取</h1>
+      <p>上传一段教师视频。建议 30 秒以上、正脸可见、光照稳定。提取成功后，这个 profile 会直接成为后续对话生成表情时使用的教师风格。</p>
+      <form id="upload-form">
+        <input id="video" name="video" type="file" accept=".mp4,.mov,.avi,.mkv,video/*" required>
+        <button id="submit" type="submit">上传并提取风格</button>
+      </form>
+      <div id="message" class="status">正在读取当前已激活的风格...</div>
+      <div id="summary"></div>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById("upload-form");
+    const fileInput = document.getElementById("video");
+    const submitButton = document.getElementById("submit");
+    const message = document.getElementById("message");
+    const summary = document.getElementById("summary");
+
+    function fmt(value) {
+      return value === null || value === undefined ? "-" : Number(value).toFixed(4);
+    }
+
+    function renderSummary(data) {
+      const item = data.summary || {};
+      const reliable = item.stable_profile_reliable ? "可靠" : "不可靠";
+      const cls = item.stable_profile_reliable ? "ok" : "warn";
+      message.className = "status " + cls;
+      message.textContent = data.activated === false
+        ? "提取完成，但 profile 不可靠，尚未切换为当前风格。"
+        : "当前激活风格：" + reliable;
+      summary.innerHTML = `
+        <div class="grid">
+          <div class="metric"><span>face detection rate</span><strong>${fmt(item.face_detection_rate)}</strong></div>
+          <div class="metric"><span>stable duration sec</span><strong>${fmt(item.stable_face_duration_sec)}</strong></div>
+          <div class="metric"><span>blink rate</span><strong>${fmt(item.blink_rate)}</strong></div>
+          <div class="metric"><span>smile peak mean</span><strong>${fmt(item.smile_peak_mean)}</strong></div>
+          <div class="metric"><span>brow amplitude</span><strong>${fmt(item.brow_amplitude)}</strong></div>
+          <div class="metric"><span>expression speed</span><strong>${fmt(item.expression_speed)}</strong></div>
+        </div>
+        <code>${data.active_style_profile_path || data.style_profile_path || ""}</code>
+      `;
+    }
+
+    async function loadCurrent() {
+      const response = await fetch("/style/current");
+      const data = await response.json();
+      renderSummary(data);
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!fileInput.files.length) return;
+      submitButton.disabled = true;
+      message.className = "status";
+      message.textContent = "视频已上传，正在提取风格。这个步骤会花一点时间...";
+      summary.innerHTML = "";
+      const payload = new FormData();
+      payload.append("video", fileInput.files[0]);
+      try {
+        const response = await fetch("/style/upload", { method: "POST", body: payload });
+        const data = await response.json();
+        if (!data.ok) {
+          message.className = "status bad";
+          message.textContent = data.error || "风格提取失败。";
+          return;
+        }
+        renderSummary(data);
+      } catch (error) {
+        message.className = "status bad";
+        message.textContent = "请求失败：" + error;
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    loadCurrent().catch((error) => {
+      message.className = "status bad";
+      message.textContent = "读取当前风格失败：" + error;
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# Unreal build and cache output
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/Logs/
+Saved/Autosaves/
+Saved/Backup/
+Saved/Cooked/
+Saved/Crashes/
+Saved/DerivedDataCache/
+.vs/
+*.sln
+
+# Private Unreal content and generated binary assets
+ue_project/Content/MetaHumans/
+ue_project/Content/**/*.uasset
+ue_project/Content/**/*.umap
+ue_project/NewMetaHumanCharacter/
+*.dna
+*.mb
+*.fbx
+*.abc
+*.exr
+
+# Runtime/generated data
+backend/outputs/
+backend/logs/
+backend/backups/
+backend/__pycache__/
+*.pyc
+*.log
+*.wav
+*.mp4
+*.jsonl
+
+# Local model/data folders
+weights/
+models/
+checkpoints/
+data/
+

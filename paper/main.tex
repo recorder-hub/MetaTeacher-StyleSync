@@ -1,0 +1,399 @@
+﻿% !TeX program = pdflatex
+% English double-column draft. The abstract is intentionally placed after
+% the two-column title block, so it remains inside the normal columns.
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[a4paper,left=1.65cm,right=1.65cm,top=1.85cm,bottom=1.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage{stfloats}
+\usepackage{balance}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+\setlength{\columnsep}{0.75cm}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\captionsetup{font=small,labelfont=normalfont}
+\captionsetup{aboveskip=3pt,belowskip=0pt}
+\captionsetup[figure]{position=bottom,labelsep=period,justification=centering,singlelinecheck=false}
+\captionsetup[table]{position=top,labelsep=newline,justification=centering,singlelinecheck=false,textfont=sc}
+\graphicspath{{./}}
+\renewcommand{\figurename}{Fig.}
+\renewcommand{\tablename}{TABLE}
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\renewcommand{\thetable}{\Roman{table}}
+\floatname{algorithm}{Algorithm}
+\titleformat{\section}{\normalfont\normalsize\bfseries\centering}{\thesection.}{0.5em}{\MakeUppercase}
+\titleformat{\subsection}{\normalfont\normalsize\itshape}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1ex plus 0.2ex minus 0.2ex}{0.8ex}
+\titlespacing*{\subsection}{0pt}{1.0ex plus 0.2ex minus 0.2ex}{0.5ex}
+\algrenewcommand\algorithmicrequire{\textbf{Require:}}
+\algrenewcommand\algorithmicensure{\textbf{Ensure:}}
+\algnewcommand{\LineComment}[1]{\Statex \hspace{\algorithmicindent}\textbf{#1}}
+
+\title{}
+\author{}
+\date{}
+\renewenvironment{abstract}{%
+\par\noindent\textbf{\textit{Abstract---}}\hspace{0.25em}\ignorespaces
+}{\par\vspace{0.5em}}
+
+\begin{document}
+
+\twocolumn[
+\begin{@twocolumnfalse}
+\begin{center}
+{\LARGE\bfseries Multimodal Controlled 3D Facial Animation and Conversation of Digital Human Teachers with Lightweight ResNet\par}
+\vspace{0.6em}
+{\normalsize JiaXin Zhao$^{1}$, Song Yang$^{1}$, Yanli Meng$^{1}$, Yulei Wang$^{1,*}$\par}
+{\small $^{1}$School of Physics, Northeast Normal University, Changchun 130024, P. R. China\par}
+{\small E-mail: jxzhao@nenu.edu.cn, yangsong666@nenu.edu.cn, mengyl002@nenu.edu.cn,\par}
+{\small wangyulei@nenu.edu.cn\par}
+\vspace{0.9em}
+\end{center}
+\end{@twocolumnfalse}
+]
+
+\begingroup
+\renewcommand{\thefootnote}{}
+\footnotetext{*Corresponding author. This work is supported by National Natural Science Foundation (NNSF) of China under Grant 62373281.}
+\endgroup
+
+\begin{abstract}
+This paper presents StyleSync, a multimodal controlled 3D facial animation and conversation framework for digital human teachers. Because frame-level teacher facial-controller data is difficult to collect at the current stage, StyleSync builds pseudo-supervised data from classroom utterances, CosyVoice speech, and the MEDTalk emotion-label branch, which provides 174-dimensional MetaHuman facial-controller sequences. Five classroom-oriented styles are formulated as residual motions over neutral MEDTalk motion, and a lightweight ResNet-style residual predictor estimates per-frame 174D style residuals from neutral motion, temporal features, style labels, and lightweight text/audio statistics. At runtime, the selected style conditions dialogue response generation, speech synthesis, facial-motion generation, SafeValue JSON conversion, and Unreal Engine MetaHuman playback. The current implementation contains 5000 Chinese classroom utterances, 5000 wav files, 25000 MEDTalk label-basis files, and 5000 pseudo target motions. On the pseudo-supervised validation split, the residual predictor obtains MAE/RMSE of $1.59\times10^{-3}$/$2.36\times10^{-3}$. Controller-level diagnostics further evaluate style separability, teacher-style moderation, and UE playback footprint, providing reproducible evidence for the proposed multimodal control pipeline.
+\end{abstract}
+
+\noindent\textbf{\textit{Keywords---}}\hspace{0.25em}digital human teacher; speech-driven facial animation; pseudo-supervised learning; MetaHuman; Control Rig; teacher-style residual
+
+\section{Introduction}
+
+Large language models and real-time digital humans are moving educational interfaces from text-only tutoring toward embodied teacher-student interaction. Recent work on AI-based educational avatars suggests that virtual characters with faces, voices, and nonverbal feedback can support explanation, prompting, and feedback, but their usefulness depends on whether the expression is natural, stable, and consistent with the learning context \cite{fink2024avatars}. On the text side, EduChat provides large-scale Chinese educational dialogue resources for intelligent education \cite{dan2023educhat}, and recent open large language models such as Qwen2.5 strengthen local Chinese dialogue generation \cite{qwen2024qwen25}. However, a usable digital teacher system cannot stop at answer generation. Real classroom communication also relies on prosody, pauses, gaze, eyebrows, mouth motion, and head behavior.
+
+Recent text-to-speech systems have substantially improved the voice side of digital humans. NaturalSpeech 3, CosyVoice, CosyVoice 2, CosyVoice 3, and FireRedTTS study zero-shot speech synthesis, scalable semantic-token modeling, streaming synthesis, in-the-wild generation, and industrial speech generation \cite{ju2024naturalspeech3,du2024cosyvoice,du2024cosyvoice2,du2025cosyvoice3,guo2024fireredtts}. The residual predictor in this work follows the practical idea of learning a residual correction over a shortcut signal, which is inspired by residual learning and lightweight neural-network design \cite{he2016resnet,howard2017mobilenets}. In parallel, speech-driven facial animation has developed rapidly. A recent survey summarizes datasets, representations, and evaluation settings for audio-driven facial animation \cite{jiang2024survey}. MEDTalk is particularly relevant to this work because it targets dynamic emotional 3D facial animation and is used in the current project as the 174-dimensional MetaHuman controller generator \cite{liu2025medtalk}. Classical and recent methods, including generalized speech animation, VOCA, Wav2Lip, MakeItTalk, MeshTalk, FaceFormer, CodeTalker, SadTalker, DiffPoseTalk, FaceDiffuser, EmoVOCA, DeepTalk, ProbTalk3D, GLDiTalker, ARTalk, VASA-Rig, VASA-1, FlowVQTalker, and LSF-Animation, explore speech-driven 3D motion, lip synchronization, emotional control, diffusion models, autoregressive animation, 3D rigging, probabilistic generation, and label-free animation \cite{taylor2017speech,cudeiro2019voca,prajwal2020wav2lip,zhou2020makeittalk,richard2021meshtalk,fan2022faceformer,xing2023codetalker,zhang2023sadtalker,sun2024diffposetalk,stan2023facediffuser,nocentini2025emovoca,kim2025deeptalk,wu2024probtalk3d,wang2025glditalker,seo2025artalk,pan2025vasarig,xu2024vasa1,tan2024flowvqtalker,lu2025lsf}. Unreal Engine MetaHuman and Control Rig provide the rendering and rig-control basis used by the current prototype.\footnote{Official platform documentation is used as engineering documentation rather than counted as an academic reference: \url{https://dev.epicgames.com/documentation/en-us/metahuman} and \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/control-rig-in-unreal-engine}.}
+
+Directly applying these components to a real-time digital teacher still leaves three gaps. First, teacher styles are not identical to generic emotions. Classroom expressions such as calm explanation, encouraging smile, questioning prompt, serious correction, and thinking pause are more specific than labels such as happy, angry, sad, or surprised. Second, real frame-level teacher facial-controller annotations are difficult to obtain, making fully supervised training impractical in the current project. Third, a 174D controller sequence is not automatically a stable real-time Unreal Engine playback signal; controller selection, value safety, and runtime cost must be handled.
+
+This paper therefore proposes StyleSync, a pseudo-supervised style-conditioned audio-facial co-control framework for real-time digital human teachers. The work connects speech synthesis, MEDTalk facial-controller generation, a lightweight teacher-style residual model, and a SafeValue Control Rig runtime into a reproducible engineering pipeline. The main contributions are:
+
+\begin{itemize}
+\item A pseudo-supervised data-construction pipeline that converts classroom teacher utterances into CosyVoice speech, MEDTalk emotion-label bases, and five teacher-style pseudo motions.
+\item A TeacherStyleResidual V3 model that predicts 174D teacher-style residuals over neutral MEDTalk motion.
+\item A runtime integration path that converts generated motion into SafeValue JSON and drives a UE MetaHuman through a selected controller subset.
+\item An objective evaluation section based only on available local artifacts: data counts, pseudo-target fitting error, controller-level style separability, teacher-style moderation, temporal smoothness, and UE JSON/control footprint.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_stylesync_method_overview.png}
+\caption{Overview of StyleSync. Offline pseudo-supervision builds teacher-style motions from classroom utterances, CosyVoice speech, and MEDTalk label bases; online inference drives UE MetaHuman playback with the selected style.}
+\label{fig:overview}
+\end{figure*}
+
+\section{Problem Formulation}
+
+Let $u$ be the user input and $s$ be the selected teacher-style label. The system first generates a teacher response text $x$, then synthesizes speech $a$, and finally generates a facial-controller sequence aligned with the speech:
+\begin{equation}
+M^s_{1:T}\in\mathbb{R}^{T\times174},
+\end{equation}
+where $T$ is the number of motion frames and the 174 dimensions follow the MEDTalk/MetaHuman facial-controller representation. This work focuses on style-conditioned speech-expression co-control rather than generic talking-face generation. The five target teacher styles are \texttt{calm\_explain}, \texttt{encouraging\_smile}, \texttt{questioning\_prompt}, \texttt{correction\_serious}, and \texttt{thinking\_pause}.
+
+The system has three practical requirements. First, the facial motion must be temporally aligned with the generated speech. Second, the user-selected style should affect both speech prompting and facial motion. Third, the generated facial motion must be playable in Unreal Engine, instead of remaining only as an offline text or NumPy file.
+
+\section{Pseudo-Supervised Data Construction}
+
+\subsection{Teacher Utterances and Speech}
+
+The current dataset version uses EduChat as a Chinese teacher-utterance source pool. From the local file \texttt{MIX\_ZH-Others.jsonl}, 1000 base teacher sentences were extracted and expanded with deterministic templates into 5000 classroom utterances. Each of the five teacher styles contains 1000 utterances. Style labels come from deterministic style templates and sample-generation rules.
+
+For each utterance, the local CosyVoice environment generates one wav file. The generated speech is used both as the audio that the digital teacher plays and as the audio input to MEDTalk.
+
+\subsection{MEDTalk Label Basis}
+
+For each speech file, the MEDTalk emotion-label branch generates five label-basis motions:
+\begin{equation}
+\{M^{\mathrm{neu}},M^{\mathrm{happy}},M^{\mathrm{angry}},M^{\mathrm{sad}},M^{\mathrm{surprised}}\}.
+\end{equation}
+Each basis is a $T\times174$ MetaHuman controller sequence. In this work, these generic emotion-label outputs are not treated as final teacher styles. They are used as a controllable residual basis from which classroom-oriented teacher-style pseudo targets can be built.
+
+\subsection{Teacher-Style Pseudo Motion}
+
+The teacher-style target is formulated as a residual over neutral MEDTalk motion:
+\begin{equation}
+M^s_{\mathrm{pseudo}}=M^{\mathrm{neu}}+\sum_{k\in\mathcal{K}}w_k^s(M^k-M^{\mathrm{neu}}),
+\end{equation}
+where $\mathcal{K}=\{\mathrm{happy},\mathrm{angry},\mathrm{sad},\mathrm{surprised}\}$ and $w_k^s$ is the fixed residual coefficient for style $s$. The current implemented coefficients are:
+\begin{align}
+M^{\mathrm{calm}}_{\mathrm{pseudo}} &= M^{\mathrm{neu}},\\
+M^{\mathrm{smile}}_{\mathrm{pseudo}} &= M^{\mathrm{neu}}+3.50\times10^{-1}(M^{\mathrm{happy}}-M^{\mathrm{neu}}),\\
+M^{\mathrm{question}}_{\mathrm{pseudo}} &= M^{\mathrm{neu}}+4.50\times10^{-1}(M^{\mathrm{surprised}}-M^{\mathrm{neu}}) \nonumber\\
+&\quad +1.50\times10^{-1}(M^{\mathrm{happy}}-M^{\mathrm{neu}}),\\
+M^{\mathrm{serious}}_{\mathrm{pseudo}} &= M^{\mathrm{neu}}+5.00\times10^{-1}(M^{\mathrm{angry}}-M^{\mathrm{neu}}),\\
+M^{\mathrm{thinking}}_{\mathrm{pseudo}} &= M^{\mathrm{neu}}+3.50\times10^{-1}(M^{\mathrm{sad}}-M^{\mathrm{neu}}).
+\end{align}
+The residual training target is:
+\begin{equation}
+\Delta M^s_{\mathrm{pseudo}}=M^s_{\mathrm{pseudo}}-M^{\mathrm{neu}}.
+\end{equation}
+
+The construction keeps MEDTalk's neutral speech-synchronized base motion while using emotion-label differences only as style directions. Algorithm~\ref{alg:offline} summarizes the offline data-generation logic.
+
+\begin{algorithm}[t]
+\caption{Offline Pseudo-Supervised Data Construction}
+\label{alg:offline}
+\begin{algorithmic}[1]
+\Require Teacher utterance set $\mathcal{X}$, style labels $\mathcal{S}$
+\Ensure Audio files, MEDTalk label bases, pseudo targets, metadata
+\For{each utterance $x_i$ with teacher style $s_i$}
+    \State $a_i \gets \Call{CosyVoice}{x_i,\mathrm{TTS\_Prompt}(s_i)}$
+    \State $(M^{\mathrm{neu}},M^{\mathrm{happy}},M^{\mathrm{angry}},M^{\mathrm{sad}},M^{\mathrm{surprised}}) \gets \Call{MEDTalkLabelBasis}{a_i}$
+    \State $M^s_{\mathrm{pseudo}} \gets M^{\mathrm{neu}}+\sum_k w^s_k(M^k-M^{\mathrm{neu}})$
+    \State $\Delta M^s_{\mathrm{pseudo}} \gets M^s_{\mathrm{pseudo}}-M^{\mathrm{neu}}$
+    \State \Call{Save}{$a_i$, \texttt{label\_bases}, $M^s_{\mathrm{pseudo}}$, \texttt{metadata}}
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[t]
+\centering
+\caption{EDUCHATV4 PSEUDO-SUPERVISED DATA SCALE}
+\label{tab:data}
+\begin{tabular}{lr}
+\toprule
+Item & Count \\
+\midrule
+Chinese classroom utterances & 5000\\
+CosyVoice wav files & 5000\\
+MEDTalk label-basis txt files & 25000\\
+Pseudo target motions & 5000\\
+Teacher styles & 5\\
+Motion dimension & 174\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{TeacherStyleResidual V3}
+
+\subsection{Input and Output}
+
+TeacherStyleResidual V3 predicts a per-frame residual over neutral MEDTalk motion. For frame $t$, the model input is:
+\begin{equation}
+X_t=[M^{\mathrm{neu}}_t,V^{\mathrm{neu}}_t,\tau_t,g_s,c],
+\end{equation}
+where $M^{\mathrm{neu}}_t$ is the 174D neutral controller frame, $V^{\mathrm{neu}}_t=M^{\mathrm{neu}}_t-M^{\mathrm{neu}}_{t-1}$ is the neutral velocity, $\tau_t$ is a five-dimensional time feature, $g_s$ is the teacher-style/source-style one-hot feature, and $c$ denotes lightweight text/audio statistics. The saved V3 training metrics report an input dimension of 373 and an output dimension of 174.
+
+\subsection{Network and Loss}
+
+The implemented residual predictor is lightweight: it maps frame-wise neutral-motion features to a 174D residual using Linear, GELU, and LayerNorm layers with a hidden dimension of 256. In the ResNet-style formulation, the model does not generate the full controller sequence from scratch; it learns a residual branch over the neutral MEDTalk shortcut:
+\begin{equation}
+\hat{\Delta M}^s_t=R_{\theta}(X_t).
+\end{equation}
+Training minimizes SmoothL1 loss between the predicted residual and the pseudo-supervised residual:
+\begin{equation}
+\mathcal{L}_{\mathrm{res}}=\mathrm{SmoothL1}(\hat{\Delta M}^s_t,\Delta M^s_{\mathrm{pseudo},t}).
+\end{equation}
+At inference time, the style-conditioned motion is:
+\begin{equation}
+\hat{M}^s_{1:T}=M^{\mathrm{neu}}_{1:T}+R_{\theta}(M^{\mathrm{neu}}_{1:T},V^{\mathrm{neu}}_{1:T},\tau_{1:T},g_s,c).
+\end{equation}
+
+\subsection{Runtime Baseline}
+
+The current online prototype has two paths. The pure V3 path uses only $M^{\mathrm{neu}}$ and the V3 residual model. Visual tests showed that pure V3 style differences on the same neutral input are currently weak. Therefore, the accepted real-time baseline uses a MEDTalk style anchor plus a small V3 residual:
+\begin{equation}
+M^{\mathrm{runtime}}=M^{\mathrm{neu}}+A_s+\epsilon_{\theta},
+\end{equation}
+where $A_s$ is the style anchor constructed from MEDTalk label-basis differences and $\epsilon_{\theta}$ is the V3 micro residual. This is reported as an engineering baseline, not as the final desired pure-model solution.
+
+\section{Real-Time UE Integration}
+
+The current system consists of a local Python backend and an Unreal Engine frontend. The online path is summarized in Algorithm~\ref{alg:runtime}. The same \texttt{style\_id} is used by the dialogue prompt, CosyVoice speech prompt, and facial-motion generation.
+
+\begin{algorithm}[t]
+\caption{Online Style-Conditioned UE Playback}
+\label{alg:runtime}
+\begin{algorithmic}[1]
+\Require User message $u$, selected style id $s$
+\Ensure Synchronized speech and facial playback in UE
+\State Send $(u,s)$ from UE to the local \texttt{/chat} backend
+\State $x \gets \Call{LLMTeacherReply}{u,s}$
+\State $a \gets \Call{CosyVoice}{x,\mathrm{TTS\_Prompt}(s)}$
+\State $M^{\mathrm{neu}} \gets \Call{MEDTalkNeutral}{a}$
+\State $M^{\mathrm{runtime}} \gets M^{\mathrm{neu}}+A_s+\epsilon_{\theta}$
+\State $J \gets \Call{ConvertToSafeValueJSON}{M^{\mathrm{runtime}},\mathrm{core31}}$
+\State \Call{UEPlayback}{$a$, $J$}
+\end{algorithmic}
+\end{algorithm}
+
+Directly writing all available Control Rig values can preserve more MEDTalk detail, but it increases per-frame setter calls and may expose uncalibrated mouth, jaw, lip, tongue, or dental controls. The current stable runtime uses a \texttt{core31} SafeValue subset. It preserves visible and comparatively stable brow, eye, cheek, nasolabial, jaw, and mouth-corner controls while excluding controls that caused strong deformation in tests. Audio is returned as a local wav path and played by UE through a procedural sound path; facial JSON is sampled at 60 FPS metadata and played during the same response turn.
+
+Figure~\ref{fig:runtime_snapshot} shows the UE prototype with the style selector and dialogue panel. Figure~\ref{fig:style_snapshots} gives representative views under the idle state and five teacher-style labels.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\columnwidth]{fig_runtime_interface.png}
+\caption{Runtime snapshot of the UE digital teacher prototype.}
+\label{fig:runtime_snapshot}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{fig_style_snapshots.png}
+\caption{Representative runtime facial snapshots under idle and five style labels.}
+\label{fig:style_snapshots}
+\end{figure*}
+
+\section{Evaluation and Discussion}
+
+\subsection{Evaluation Protocol}
+
+The evaluation is organized around four reproducible diagnostics computed from saved local artifacts: pseudo-target fitting, controller-level style separability, teacher-style moderation relative to MEDTalk label bases, and UE playback footprint. These diagnostics cover model fitting, style controllability, content-sensitive controller variation, and deployment cost in the current real-time prototype.
+
+\subsection{Controller-Level Teacher-Style Diagnostics}
+
+Table~\ref{tab:objective} compares neutral MEDTalk, direct MEDTalk label bases, and StyleSync pseudo motions on 1600 sampled sequences. Style accuracy is cross-validated classification accuracy from controller statistics, with chance level $2.00\times10^{-1}$. The teacher-style and teacher-nonverbal scores combine visible controller groups such as smile/cheek, brow, eye, mouth press, motion energy, jerk, and extreme-value ratio, summarizing how each method changes the facial-controller space.
+
+\begin{table*}[t]
+\centering
+\caption{OBJECTIVE CONTROLLER-LEVEL STYLE DIAGNOSTICS ON PSEUDO-SUPERVISED MOTIONS}
+\label{tab:objective}
+\scriptsize
+\begin{tabular}{lrrrrrr}
+\toprule
+Method & $N$ & Style Acc. & Sil. & T-Style & T-Nonverb. & Energy \\
+\midrule
+MEDTalk neutral & 1600 & $2.00\times10^{-1}$ & $-3.10\times10^{-3}$ & $-3.59\times10^{-1}$ & $-2.45\times10^{-1}$ & $6.15\times10^{-2}$\\
+MEDTalk label basis & 1600 & $1.00\times10^{0}$ & $3.98\times10^{-1}$ & $2.67\times10^{0}$ & $2.19\times10^{-1}$ & $7.74\times10^{-2}$\\
+StyleSync pseudo & 1600 & $1.00\times10^{0}$ & $2.40\times10^{-1}$ & $9.76\times10^{-1}$ & $5.16\times10^{-2}$ & $6.75\times10^{-2}$\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The direct MEDTalk label-basis outputs provide the strongest emotion-anchor separation, which is expected because they are generated from explicit emotion labels. StyleSync pseudo motions preserve clear teacher-style separability while reducing the average controller energy from $7.74\times10^{-2}$ to $6.75\times10^{-2}$. Relative to the interval from neutral MEDTalk to direct MEDTalk label bases, StyleSync is located at $4.41\times10^{1}\%$ for the teacher-style score, $6.39\times10^{1}\%$ for the teacher-nonverbal score, and $3.75\times10^{1}\%$ for motion energy. This positions StyleSync as a teacher-style moderation layer that adapts MEDTalk's generic emotion anchors toward classroom-oriented expression control.
+
+Grouped by synthetic teaching-content class, StyleSync pseudo obtained $4.66\times10^{-1}$ classification accuracy against a $1.13\times10^{-1}$ chance level, indicating that the generated controller statistics retain measurable variation across classroom utterance types.
+
+\subsection{Pseudo-Target Fitting}
+
+Table~\ref{tab:fit} reports the saved V3 residual-training metrics. The train/validation split is by sample. The model sees 4000 training rows and 1000 validation rows, with 128000 sampled training frames and 32000 sampled validation frames. The validation residual MAE mean is $1.59\times10^{-3}$ and the validation residual RMSE mean is $2.36\times10^{-3}$. The close train/validation values indicate that the residual predictor learns the pseudo-supervised 174D target without a large gap between the two splits.
+
+\begin{table}[t]
+\centering
+\caption{TEACHERSTYLERESIDUAL V3 TRAINING AND PSEUDO-TARGET FITTING METRICS}
+\label{tab:fit}
+\begin{tabular}{lr}
+\toprule
+Item & Value \\
+\midrule
+Train rows / validation rows & 4000 / 1000\\
+Train frames / validation frames & 128000 / 32000\\
+Input dimension / output dimension & 373 / 174\\
+Train residual MAE mean & $1.36\times10^{-3}$\\
+Train residual RMSE mean & $2.03\times10^{-3}$\\
+Validation residual MAE mean & $1.59\times10^{-3}$\\
+Validation residual RMSE mean & $2.36\times10^{-3}$\\
+Validation residual MAE max dim & $1.93\times10^{-2}$\\
+Validation residual RMSE max dim & $2.58\times10^{-2}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Style Separability and Smoothness}
+
+To evaluate style controllability under a shared input, an additional diagnostic was computed on a sample. The five V3 outputs and the five MEDTalk-anchor outputs were trimmed to the same shape, 492 frames by 174 dimensions. Pairwise mean absolute difference (MAD) and RMSE were computed across all style pairs, frames, and dimensions. First-order and second-order temporal MAD were used as temporal smoothness diagnostics. Table~\ref{tab:sep} shows the result.
+
+\begin{table}[t]
+\centering
+\caption{SAMPLE-LEVEL STYLE SEPARABILITY AND TEMPORAL SMOOTHNESS ON A SAMPLE}
+\label{tab:sep}
+\scriptsize
+\begin{tabularx}{\columnwidth}{l>{\centering\arraybackslash}X>{\centering\arraybackslash}X}
+\toprule
+Metric & MEDTalk anchor & StyleSync V3 only \\
+\midrule
+Pair MAD & $2.81\times10^{-2}$ & $2.16\times10^{-3}$\\
+Pair RMSE & $6.16\times10^{-2}$ & $4.70\times10^{-3}$\\
+D1 MAD & $7.11\times10^{-3}$ & $7.37\times10^{-3}$\\
+D2 MAD & $6.31\times10^{-3}$ & $6.61\times10^{-3}$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The MEDTalk-anchor path increases the mean pairwise MAD from $2.16\times10^{-3}$ to $2.81\times10^{-2}$ and the mean pairwise RMSE from $4.70\times10^{-3}$ to $6.16\times10^{-2}$, while maintaining comparable first-order and second-order temporal differences. This result supports the current runtime design: the anchor term provides a clear style direction, and the V3 residual can be used as a lightweight refinement over the neutral motion. The next dataset version can further strengthen this setting by pairing the same neutral/audio input with multiple teacher-style targets.
+
+\subsection{Runtime Control Footprint}
+
+Table~\ref{tab:ue} reports the controller-count and JSON-size footprint of three SafeValue playback profiles. All profiles contain 204 frames and 60 FPS metadata for a $3.40\times10^{0}$ s segment. Compared with the 153-control profile, \texttt{core46} reduces the JSON size by $7.00\times10^{1}\%$, and \texttt{core31} reduces it by $7.96\times10^{1}\%$. This reduction directly lowers the number of per-frame Control Rig updates and makes the generated motion easier to deploy in the current real-time UE prototype.
+
+\begin{table}[t]
+\centering
+\caption{SAFEVALUE JSON/CONTROL FOOTPRINT FOR THE UE RUNTIME PROFILES}
+\label{tab:ue}
+\scriptsize
+\begin{tabularx}{\columnwidth}{l>{\centering\arraybackslash}X>{\centering\arraybackslash}X>{\centering\arraybackslash}X}
+\toprule
+Metric & full153 & core46 & StyleSync core31 \\
+\midrule
+Controller Count & 153 & 46 & \textbf{31}\\
+Frame Count & 204 & 204 & 204\\
+JSON Size (MB) & $3.86\times10^{0}$ & $1.16\times10^{0}$ & $\mathbf{7.88\times10^{-1}}$\\
+Size Red. & $0.00\times10^{0}\%$ & $7.00\times10^{1}\%$ & $\mathbf{7.96\times10^{1}\%}$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Summary and Future Work}
+
+Overall, the experiments show that the pipeline can construct pseudo-supervised data, train a 174D residual predictor, and convert motion into a reduced UE playback representation. MEDTalk neutral motion supplies speech-synchronized base animation, the style anchor provides an interpretable direction, and TeacherStyleResidual V3 provides residual refinement. The controller-level diagnostics give a reproducible way to compare style controllability, content-related variation, and runtime cost across system variants. In the current stage, StyleSync establishes a complete text-to-speech-to-expression-to-UE prototype for digital human teachers. Future work will focus on stronger counterfactual teacher-style training data, real teacher-expression references when available, and controlled tests of latency, FPS, lip synchronization, and classroom task suitability.
+
+\balance
+\footnotesize
+\begin{thebibliography}{99}
+\bibitem{fink2024avatars} Fink M C, Robinson S A, Ertl B. AI-based avatars are changing the way we learn and teach: benefits and challenges[J]. Frontiers in Education, 2024, 9:1416307. DOI:10.3389/feduc.2024.1416307.
+\bibitem{dan2023educhat} Dan Y H, Lei Z, Gu Y, et al. EduChat: A Large-Scale Language Model-Based Chatbot System for Intelligent Education[EB/OL]. arXiv:2308.02773, 2023. DOI:10.48550/arXiv.2308.02773.
+\bibitem{qwen2024qwen25} Qwen Team. Qwen2.5 Technical Report[EB/OL]. arXiv:2412.15115, 2024. DOI:10.48550/arXiv.2412.15115.
+\bibitem{ju2024naturalspeech3} Ju Z Y, Wang Y S, Shen K, et al. NaturalSpeech 3: Zero-Shot Speech Synthesis with Factorized Codec and Diffusion Models[EB/OL]. arXiv:2403.03100, 2024. DOI:10.48550/arXiv.2403.03100.
+\bibitem{du2024cosyvoice} Du Z H, Wang Q, Zhang S, et al. CosyVoice: A Scalable Multilingual Zero-shot Text-to-Speech Synthesizer Based on Supervised Semantic Tokens[EB/OL]. arXiv:2407.05407, 2024. DOI:10.48550/arXiv.2407.05407.
+\bibitem{du2024cosyvoice2} Du Z H, Chen Q, Zhang S, et al. CosyVoice 2: Scalable Streaming Speech Synthesis with Large Language Models[EB/OL]. arXiv:2412.10117, 2024. DOI:10.48550/arXiv.2412.10117.
+\bibitem{du2025cosyvoice3} Du Z H, Chen C, Wang Q, et al. CosyVoice 3: Towards In-the-wild Speech Generation via Scaling-up and Post-training[EB/OL]. arXiv:2505.17589, 2025. DOI:10.48550/arXiv.2505.17589.
+\bibitem{guo2024fireredtts} Guo Z Y, Leng Y, Wu Y, Zhao S Y, Tan X. FireRedTTS: A Foundation Text-To-Speech Framework for Industry-Level Generative Speech Applications[EB/OL]. arXiv:2409.03283, 2024. DOI:10.48550/arXiv.2409.03283.
+\bibitem{he2016resnet} He K M, Zhang X Y, Ren S Q, Sun J. Deep Residual Learning for Image Recognition[C]//Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition. 2016:770-778. DOI:10.1109/CVPR.2016.90.
+\bibitem{howard2017mobilenets} Howard A G, Zhu M L, Chen B, et al. MobileNets: Efficient Convolutional Neural Networks for Mobile Vision Applications[EB/OL]. arXiv:1704.04861, 2017. DOI:10.48550/arXiv.1704.04861.
+\bibitem{jiang2024survey} Jiang D Q, Chang J, You L H, Bian S J, Kosk R, Maguire G. Audio-Driven Facial Animation with Deep Learning: A Survey[J]. Information, 2024, 15(11):675. DOI:10.3390/info15110675.
+\bibitem{liu2025medtalk} Liu C, Pan Y, Ding C Y, Rahardja S, Yang X K. MEDTalk: Multimodal Controlled 3D Facial Animation with Dynamic Emotions by Disentangled Embedding[C]//Proceedings of the 33rd ACM International Conference on Multimedia. 2025:7538-7547. DOI:10.1145/3746027.3754933.
+\bibitem{taylor2017speech} Taylor S L, Kim T, Yue Y, Mahler M, Krahe J, Rodriguez A G, Hodgins J K, Matthews I. A Deep Learning Approach for Generalized Speech Animation[J]. ACM Transactions on Graphics, 2017, 36(4):93. DOI:10.1145/3072959.3073699.
+\bibitem{cudeiro2019voca} Cudeiro D, Bolkart T, Laidlaw C, Ranjan A, Black M J. Capture, Learning, and Synthesis of 3D Speaking Styles[C]//Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 2019:10101-10111. DOI:10.1109/CVPR.2019.01034.
+\bibitem{prajwal2020wav2lip} Prajwal K R, Mukhopadhyay R, Namboodiri V P, Jawahar C V. A Lip Sync Expert Is All You Need for Speech to Lip Generation in the Wild[C]//Proceedings of the 28th ACM International Conference on Multimedia. 2020:484-492. DOI:10.1145/3394171.3413532.
+\bibitem{zhou2020makeittalk} Zhou Y, Han X, Shechtman E, Echevarria J, Kalogerakis E, Li D. MakeItTalk: Speaker-Aware Talking-Head Animation[J]. ACM Transactions on Graphics, 2020, 39(6):1-15. DOI:10.1145/3414685.3417774.
+\bibitem{richard2021meshtalk} Richard A, Zollh{\"o}fer M, Wen Y D, de la Torre F, Sheikh Y. MeshTalk: 3D Face Animation from Speech using Cross-Modality Disentanglement[C]//Proceedings of the IEEE/CVF International Conference on Computer Vision. 2021:1173-1182. DOI:10.1109/ICCV48922.2021.00121.
+\bibitem{fan2022faceformer} Fan Y R, Lin Z J, Saito J, Wang W P, Komura T. FaceFormer: Speech-Driven 3D Facial Animation with Transformers[C]//Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 2022:18770-18780. DOI:10.48550/arXiv.2112.05329.
+\bibitem{xing2023codetalker} Xing J B, Xia M H, Zhang Y C, Cun X D, Wang J, Wong T T. CodeTalker: Speech-Driven 3D Facial Animation with Discrete Motion Prior[C]//Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 2023:12780-12790. DOI:10.1109/CVPR52729.2023.01229.
+\bibitem{zhang2023sadtalker} Zhang W X, Cun X D, Wang X, Zhang Y, Shen X, Guo Y, Shan Y, Wang F. SadTalker: Learning Realistic 3D Motion Coefficients for Stylized Audio-Driven Single Image Talking Face Animation[C]//Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition. 2023:8652-8661. DOI:10.1109/CVPR52729.2023.00836.
+\bibitem{sun2024diffposetalk} Sun Z H, Lv T, Ye S T, Lin M C, Sheng J, Wen J R. DiffPoseTalk: Speech-Driven Stylistic 3D Facial Animation and Head Pose Generation via Diffusion Models[J]. ACM Transactions on Graphics, 2024, 43(4):46. DOI:10.1145/3658221.
+\bibitem{stan2023facediffuser} Stan S, Haque K I, Yumak Z. FaceDiffuser: Speech-Driven 3D Facial Animation Synthesis Using Diffusion[C]//Motion, Interaction and Games. 2023. DOI:10.1145/3623264.3624447.
+\bibitem{nocentini2025emovoca} Nocentini F, Ferrari C, Berretti S. EmoVOCA: Speech-Driven Emotional 3D Talking Heads[C]//2025 IEEE/CVF Winter Conference on Applications of Computer Vision. 2025. DOI:10.1109/WACV61041.2025.00283.
+\bibitem{kim2025deeptalk} Kim J, Cho J, Park J, Hwang S, Kim D E, Kim G, Yu Y. DeepTalk: Dynamic Emotion Embedding for Probabilistic Speech-Driven 3D Face Animation[C]//Proceedings of the AAAI Conference on Artificial Intelligence. 2025, 39(4):3724-3732. DOI:10.1609/aaai.v39i4.32449.
+\bibitem{wu2024probtalk3d} Wu S C, Haque K I, Yumak Z. ProbTalk3D: Non-Deterministic Emotion Controllable Speech-Driven 3D Facial Animation Synthesis Using VQ-VAE[C]//Motion, Interaction and Games. 2024. DOI:10.1145/3677388.3696320.
+\bibitem{wang2025glditalker} Wang W, Liu X, Sun Z, Chen T, Zhang J. GLDiTalker: Speech-Driven 3D Facial Animation with Graph Latent Diffusion Transformer[EB/OL]. arXiv:2408.01826, 2024. DOI:10.48550/arXiv.2408.01826.
+\bibitem{seo2025artalk} Seo Y, Kim M, Han G, et al. ARTalk: Speech-Driven 3D Head Animation via Autoregressive Model[EB/OL]. arXiv:2502.20323, 2025. DOI:10.48550/arXiv.2502.20323.
+\bibitem{pan2025vasarig} Pan Y, Liu C, Xu S, Tan S, Loy C C, Liu Z. VASA-Rig: Audio-Driven 3D Facial Animation with Live Mood Dynamics in Virtual Reality[EB/OL]. arXiv:2503.12034, 2025. DOI:10.48550/arXiv.2503.12034.
+\bibitem{xu2024vasa1} Xu S C, Chen G R, Guo Y X, Yang J, Li C, Zang Z P, Zhang Y H, Tong X, Guo B N. VASA-1: Lifelike Audio-Driven Talking Faces Generated in Real Time[C]//Advances in Neural Information Processing Systems. 2024. DOI:10.5555/3737916.3737937.
+\bibitem{tan2024flowvqtalker} Tan S, Ji B, Pan Y. FlowVQTalker: High-Quality Emotional Talking Face Generation through Normalizing Flow and Quantization[EB/OL]. arXiv:2403.06375, 2024. DOI:10.48550/arXiv.2403.06375.
+\bibitem{lu2025lsf} Lu X, Zhuang C Q, Jin C X, Lu Z D, Wang Y Q, Liu W, Xiao J. LSF-Animation: Label-Free Speech-Driven Facial Animation via Implicit Feature Representation[C]//SIGGRAPH Asia 2025 Conference Papers. 2025. DOI:10.1145/3757377.3763887.
+\end{thebibliography}
+
+\end{document}
