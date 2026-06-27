@@ -825,6 +825,9 @@ class RuntimeV3DialogueBackend(run_server_profiled.ProfiledDialogueBackend):
             return engine
         except Exception as exc:  # noqa: BLE001 - keep v3 backend alive for testing.
             warnings.append(f"Segmented CosyVoice3 failed, trying single-style CosyVoice3: {exc}")
+            for segment in style_plan.get("segments") or []:
+                segment.pop("segment_wav_path", None)
+                segment.pop("tts_text", None)
         tts_text = legacy.prepare_text_for_a2f_tts(text)
         if tts_text != text:
             warnings.append("TTS text normalized for smoother A2F playback.")
