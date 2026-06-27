@@ -152,14 +152,14 @@ def split_text_segments(text: str) -> list[str]:
     text = re.sub(r"\s+", " ", str(text or "")).strip()
     if not text:
         return []
-    parts = re.findall(r"[^。！？!?；;，,]+[。！？!?；;，,]?", text)
+    parts = re.findall(r"[^。！？!?；;]+[。！？!?；;]?", text)
     segments: list[str] = []
     carry = ""
     for raw in parts:
         item = raw.strip()
         if not item:
             continue
-        plain_len = len(re.sub(r"[。！？!?；;，,\s]", "", item))
+        plain_len = len(re.sub(r"[。！？!?；;\s]", "", item))
         if plain_len <= 3 and segments:
             segments[-1] += item
             continue

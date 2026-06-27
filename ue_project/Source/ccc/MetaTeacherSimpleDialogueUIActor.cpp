@@ -427,6 +427,102 @@ FString JsonStringField(const TSharedPtr<FJsonObject>& JsonObject, const TCHAR* 
 	return Value;
 }
 
+FString CompactWhitespace(FString Text)
+{
+	Text.ReplaceInline(TEXT("\r"), TEXT(" "));
+	Text.ReplaceInline(TEXT("\n"), TEXT(" "));
+	Text.ReplaceInline(TEXT("\t"), TEXT(" "));
+	while (Text.Contains(TEXT("  ")))
+	{
+		Text.ReplaceInline(TEXT("  "), TEXT(" "));
+	}
+	return Text.TrimStartAndEnd();
+}
+
+FString ShortAutoStyleLabel(const FString& StyleId, const FString& StyleLabel)
+{
+	if (StyleId.Equals(TEXT("encouraging_smile"), ESearchCase::IgnoreCase)
+		|| StyleLabel.Contains(TEXT("Encouraging"), ESearchCase::IgnoreCase)
+		|| StyleLabel.Contains(TEXT("Smile"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("Encouraging");
+	}
+	if (StyleId.Equals(TEXT("questioning_prompt"), ESearchCase::IgnoreCase)
+		|| StyleLabel.Contains(TEXT("Question"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("Question");
+	}
+	if (StyleId.Equals(TEXT("correction_serious"), ESearchCase::IgnoreCase)
+		|| StyleLabel.Contains(TEXT("Correction"), ESearchCase::IgnoreCase)
+		|| StyleLabel.Contains(TEXT("Serious"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("Serious");
+	}
+	if (StyleId.Equals(TEXT("thinking_pause"), ESearchCase::IgnoreCase)
+		|| StyleLabel.Contains(TEXT("Thinking"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("Thinking");
+	}
+	return TEXT("Calm");
+}
+
+FString BuildAutoStylePlanMessage(const TSharedPtr<FJsonObject>& JsonObject)
+{
+	if (!JsonObject.IsValid())
+	{
+		return FString();
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* SegmentValues = nullptr;
+	if (!JsonObject->TryGetArrayField(TEXT("style_segments"), SegmentValues))
+	{
+		const TSharedPtr<FJsonObject>* PlanObject = nullptr;
+		if (JsonObject->TryGetObjectField(TEXT("auto_style_plan"), PlanObject) && PlanObject && PlanObject->IsValid())
+		{
+			(*PlanObject)->TryGetArrayField(TEXT("segments"), SegmentValues);
+		}
+	}
+
+	if (!SegmentValues || SegmentValues->Num() == 0)
+	{
+		return FString();
+	}
+
+	TArray<FString> Lines;
+	Lines.Add(TEXT("Auto Style Plan"));
+	for (const TSharedPtr<FJsonValue>& SegmentValue : *SegmentValues)
+	{
+		const TSharedPtr<FJsonObject> SegmentObject = SegmentValue.IsValid() ? SegmentValue->AsObject() : nullptr;
+		if (!SegmentObject.IsValid())
+		{
+			continue;
+		}
+
+		const FString StyleId = JsonStringField(SegmentObject, TEXT("style_id"));
+		const FString StyleLabel = JsonStringField(SegmentObject, TEXT("style_label"));
+		FString Text = CompactWhitespace(JsonStringField(SegmentObject, TEXT("text")));
+		if (Text.IsEmpty())
+		{
+			Text = CompactWhitespace(JsonStringField(SegmentObject, TEXT("tts_text")));
+		}
+		if (Text.IsEmpty())
+		{
+			continue;
+		}
+		if (Text.Len() > 84)
+		{
+			Text = Text.Left(81) + TEXT("...");
+		}
+
+		Lines.Add(FString::Printf(
+			TEXT("[%s] %s"),
+			*ShortAutoStyleLabel(StyleId, StyleLabel),
+			*Text));
+	}
+
+	return Lines.Num() > 1 ? FString::Join(Lines, TEXT("\n")) : FString();
+}
+
 void AppendSimpleSlateLine(const FString& Speaker, const FString& Message)
 {
 	if (!GMetaTeacherSimpleSlateMessageList.IsValid())
@@ -436,10 +532,12 @@ void AppendSimpleSlateLine(const FString& Speaker, const FString& Message)
 
 	const bool bUser = Speaker.Equals(TEXT("You"), ESearchCase::IgnoreCase);
 	const bool bSystem = Speaker.Equals(TEXT("System"), ESearchCase::IgnoreCase);
+	const bool bPlan = Speaker.Equals(TEXT("Plan"), ESearchCase::IgnoreCase);
 	const FLinearColor BubbleColor = bUser
 		? FLinearColor(0.26f, 0.69f, 0.46f, 0.98f)
-		: (bSystem ? FLinearColor(0.35f, 0.40f, 0.48f, 0.94f) : FLinearColor(0.88f, 0.90f, 0.93f, 0.98f));
-	const FLinearColor TextColor = (bUser || bSystem)
+		: (bSystem ? FLinearColor(0.35f, 0.40f, 0.48f, 0.94f)
+			: (bPlan ? FLinearColor(0.18f, 0.24f, 0.32f, 0.96f) : FLinearColor(0.88f, 0.90f, 0.93f, 0.98f)));
+	const FLinearColor TextColor = (bUser || bSystem || bPlan)
 		? FLinearColor::White
 		: FLinearColor(0.12f, 0.14f, 0.16f, 1.0f);
 
@@ -453,7 +551,7 @@ void AppendSimpleSlateLine(const FString& Speaker, const FString& Message)
 	.AutoWidth()
 	[
 		SNew(SBox)
-		.MaxDesiredWidth(310.0f)
+		.MaxDesiredWidth(bPlan ? 350.0f : 310.0f)
 		[
 			SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")))
@@ -463,7 +561,7 @@ void AppendSimpleSlateLine(const FString& Speaker, const FString& Message)
 				SNew(STextBlock)
 				.Text(FText::FromString(Message))
 				.AutoWrapText(true)
-				.WrapTextAt(292.0f)
+				.WrapTextAt(bPlan ? 332.0f : 292.0f)
 				.ColorAndOpacity(FSlateColor(TextColor))
 			]
 		]
@@ -865,6 +963,7 @@ void UMetaTeacherSimpleDialogueWidget::AddChatLine(const FString& Speaker, const
 
 	const bool bUser = Speaker.Equals(TEXT("You"), ESearchCase::IgnoreCase);
 	const bool bSystem = Speaker.Equals(TEXT("System"), ESearchCase::IgnoreCase);
+	const bool bPlan = Speaker.Equals(TEXT("Plan"), ESearchCase::IgnoreCase);
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	MessageList->AddChildToVerticalBox(Row);
 	if (UVerticalBoxSlot* RowSlot = Cast<UVerticalBoxSlot>(Row->Slot))
@@ -885,7 +984,8 @@ void UMetaTeacherSimpleDialogueWidget::AddChatLine(const FString& Speaker, const
 	UBorder* Bubble = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 	Bubble->SetBrushColor(bUser
 		? FLinearColor(0.26f, 0.69f, 0.46f, 0.98f)
-		: (bSystem ? FLinearColor(0.35f, 0.40f, 0.48f, 0.92f) : FLinearColor(0.88f, 0.90f, 0.93f, 0.98f)));
+		: (bSystem ? FLinearColor(0.35f, 0.40f, 0.48f, 0.92f)
+			: (bPlan ? FLinearColor(0.18f, 0.24f, 0.32f, 0.96f) : FLinearColor(0.88f, 0.90f, 0.93f, 0.98f))));
 	Bubble->SetPadding(FMargin(11.0f, 8.0f));
 	Row->AddChildToHorizontalBox(Bubble);
 	if (UHorizontalBoxSlot* BubbleSlot = Cast<UHorizontalBoxSlot>(Bubble->Slot))
@@ -896,8 +996,8 @@ void UMetaTeacherSimpleDialogueWidget::AddChatLine(const FString& Speaker, const
 	UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	Text->SetText(FText::FromString(Message));
 	Text->SetAutoWrapText(true);
-	Text->SetWrapTextAt(285.0f);
-	Text->SetColorAndOpacity(FSlateColor(bUser || bSystem ? FLinearColor::White : FLinearColor(0.12f, 0.14f, 0.16f, 1.0f)));
+	Text->SetWrapTextAt(bPlan ? 330.0f : 285.0f);
+	Text->SetColorAndOpacity(FSlateColor(bUser || bSystem || bPlan ? FLinearColor::White : FLinearColor(0.12f, 0.14f, 0.16f, 1.0f)));
 	Bubble->SetContent(Text);
 
 	if (!bUser)
@@ -1283,6 +1383,16 @@ void AMetaTeacherSimpleDialogueUIActor::HandleChatResponseContent(
 		RuntimeWidget->AddChatLine(TEXT("Teacher"), ReplyText.IsEmpty() ? TEXT("<empty teacher reply>") : ReplyText);
 	}
 	AppendSimpleSlateLine(TEXT("Teacher"), ReplyText.IsEmpty() ? TEXT("<empty teacher reply>") : ReplyText);
+
+	const FString AutoStylePlanMessage = BuildAutoStylePlanMessage(JsonObject);
+	if (!AutoStylePlanMessage.IsEmpty())
+	{
+		if (RuntimeWidget)
+		{
+			RuntimeWidget->AddChatLine(TEXT("Plan"), AutoStylePlanMessage);
+		}
+		AppendSimpleSlateLine(TEXT("Plan"), AutoStylePlanMessage);
+	}
 
 	const TArray<TSharedPtr<FJsonValue>>* SystemMessages = nullptr;
 	if (JsonObject->TryGetArrayField(TEXT("system_messages"), SystemMessages))
