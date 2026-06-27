@@ -466,6 +466,37 @@ FString ShortAutoStyleLabel(const FString& StyleId, const FString& StyleLabel)
 	return TEXT("Calm");
 }
 
+void AddWrappedAutoStyleLines(TArray<FString>& Lines, const FString& Label, const FString& Text)
+{
+	FString Remaining = Text;
+	while (!Remaining.IsEmpty())
+	{
+		int32 SplitIndex = INDEX_NONE;
+		const int32 SearchLimit = FMath::Min(56, Remaining.Len());
+		for (int32 Index = 0; Index < SearchLimit; ++Index)
+		{
+			const TCHAR Ch = Remaining[Index];
+			if (Ch == TEXT('。') || Ch == TEXT('！') || Ch == TEXT('？') || Ch == TEXT(';') || Ch == TEXT('；'))
+			{
+				SplitIndex = Index + 1;
+				break;
+			}
+		}
+
+		if (SplitIndex == INDEX_NONE)
+		{
+			SplitIndex = Remaining.Len() <= 56 ? Remaining.Len() : 56;
+		}
+
+		FString Part = Remaining.Left(SplitIndex).TrimStartAndEnd();
+		if (!Part.IsEmpty())
+		{
+			Lines.Add(FString::Printf(TEXT("[%s] %s"), *Label, *Part));
+		}
+		Remaining = Remaining.Mid(SplitIndex).TrimStartAndEnd();
+	}
+}
+
 FString BuildAutoStylePlanMessage(const TSharedPtr<FJsonObject>& JsonObject)
 {
 	if (!JsonObject.IsValid())
@@ -509,10 +540,7 @@ FString BuildAutoStylePlanMessage(const TSharedPtr<FJsonObject>& JsonObject)
 		{
 			continue;
 		}
-		Lines.Add(FString::Printf(
-			TEXT("[%s] %s"),
-			*ShortAutoStyleLabel(StyleId, StyleLabel),
-			*Text));
+		AddWrappedAutoStyleLines(Lines, ShortAutoStyleLabel(StyleId, StyleLabel), Text);
 	}
 
 	return Lines.Num() > 1 ? FString::Join(Lines, TEXT("\n")) : FString();
