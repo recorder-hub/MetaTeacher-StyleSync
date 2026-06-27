@@ -509,11 +509,6 @@ FString BuildAutoStylePlanMessage(const TSharedPtr<FJsonObject>& JsonObject)
 		{
 			continue;
 		}
-		if (Text.Len() > 84)
-		{
-			Text = Text.Left(81) + TEXT("...");
-		}
-
 		Lines.Add(FString::Printf(
 			TEXT("[%s] %s"),
 			*ShortAutoStyleLabel(StyleId, StyleLabel),
