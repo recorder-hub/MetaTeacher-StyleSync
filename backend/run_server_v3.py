@@ -28,6 +28,7 @@ DEFAULT_COSYVOICE_PYTHON = Path(r"F:\CosyVoice3\env_gpu\python.exe")
 V3_MOTION_OUTPUT_DIR = legacy.PROJECT_ROOT / "outputs" / "v3_runtime_motions"
 V3_PLAN_OUTPUT_DIR = legacy.PROJECT_ROOT / "outputs" / "v3_runtime_plans"
 V3_SAFE_VALUE_OUTPUT_DIR = legacy.PROJECT_ROOT / "outputs" / "v3_runtime_safevalue"
+V3_SEGMENT_AUDIO_OUTPUT_DIR = legacy.PROJECT_ROOT / "outputs" / "v3_segment_audio"
 
 
 if str(DATASET_SCRIPTS) not in sys.path:
@@ -40,6 +41,7 @@ from medtalk_to_anim_curve_plan import dense_events, medtalk_to_curve_values, re
 from train_teacher_style_adapter import make_features  # noqa: E402
 from train_teacher_style_residual_v3 import TemporalResidualMLP, neutral_velocity, time_features  # noqa: E402
 from runtime_motion_to_safevalue import convert_motion_to_safevalue  # noqa: E402
+from style_planner import plan_reply_styles  # noqa: E402
 
 
 STYLE_TTS_PROMPTS = {
@@ -79,6 +81,45 @@ def resample_motion(motion: np.ndarray, target_frames: int) -> np.ndarray:
     new_x = np.linspace(0.0, 1.0, num=target_frames, dtype=np.float32)
     columns = [np.interp(new_x, old_x, motion[:, dim]).astype(np.float32) for dim in range(motion.shape[1])]
     return np.stack(columns, axis=1).astype(np.float32)
+
+
+def concatenate_wav_files(input_paths: list[Path], output_path: Path) -> None:
+    if not input_paths:
+        raise ValueError("No segment wav files to concatenate.")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    params = None
+    frames: list[bytes] = []
+    for path in input_paths:
+        with wave.open(str(path), "rb") as reader:
+            current_params = reader.getparams()
+            if params is None:
+                params = current_params
+            elif current_params[:3] != params[:3]:
+                raise ValueError(f"Segment wav format mismatch: {path}")
+            frames.append(reader.readframes(reader.getnframes()))
+    temporary_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    with wave.open(str(temporary_path), "wb") as writer:
+        writer.setparams(params)
+        for chunk in frames:
+            writer.writeframes(chunk)
+    temporary_path.replace(output_path)
+
+
+def concatenate_motion_segments(chunks: list[np.ndarray], blend_frames: int = 8) -> np.ndarray:
+    valid_chunks = [np.asarray(chunk, dtype=np.float32) for chunk in chunks if chunk is not None and chunk.size > 0]
+    if not valid_chunks:
+        raise ValueError("No motion chunks to concatenate.")
+    result = valid_chunks[0].copy()
+    for chunk in valid_chunks[1:]:
+        chunk = chunk.copy()
+        overlap = min(max(0, blend_frames), result.shape[0], chunk.shape[0])
+        if overlap > 0:
+            anchor = result[-1].copy()
+            for index in range(overlap):
+                alpha = float(index + 1) / float(overlap + 1)
+                chunk[index] = (1.0 - alpha) * anchor + alpha * chunk[index]
+        result = np.vstack([result, chunk]).astype(np.float32)
+    return result
 
 
 def sustained_curve_event(
@@ -415,6 +456,8 @@ class RuntimeV3Planner:
         self.style_basis: dict[str, np.ndarray] | None = None
         self.attr_names: list[str] | None = None
         self.current_style = "calm_explain"
+        self.pending_style_plan: dict[str, Any] | None = None
+        self.pending_style_plan_text = ""
 
     def _load(self) -> None:
         if self.model is not None:
@@ -436,7 +479,13 @@ class RuntimeV3Planner:
             self.style_basis[emotion] = load_motion(basis_path)
         self.attr_names = read_attr_names(self.attr_names_path)
 
-    def predict_motion(self, reply_text: str, duration_sec: float, style: str) -> tuple[np.ndarray, dict[str, Any]]:
+    def predict_motion(
+        self,
+        reply_text: str,
+        duration_sec: float,
+        style: str,
+        intensity: float | None = None,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         import torch
 
         self._load()
@@ -454,7 +503,7 @@ class RuntimeV3Planner:
             "source_style_name": style,
             "teacher_style_name": style,
             "chinese_text": reply_text,
-            "intensity": STYLE_INTENSITY.get(style, 0.55),
+            "intensity": float(intensity if intensity is not None else STYLE_INTENSITY.get(style, 0.55)),
             "duration": duration_sec,
         }
         global_features, _ = make_features(sample, self.model_data["source_style_names"])
@@ -482,6 +531,7 @@ class RuntimeV3Planner:
         motion = np.clip(neutral[:, : residual.shape[1]] + residual, -2.0, 2.0).astype(np.float32)
         meta = {
             "style": style,
+            "intensity": float(sample["intensity"]),
             "frames": int(motion.shape[0]),
             "dim": int(motion.shape[1]),
             "duration_sec": round(duration_sec, 6),
@@ -495,12 +545,20 @@ class RuntimeV3Planner:
         }
         return motion, meta
 
-    def write_behavior_plan(self, reply_text: str, wav_path: Path, style: str) -> tuple[bool, dict[str, str], float]:
-        self._load()
-        duration_sec = legacy.get_wav_duration_sec(wav_path)
-        motion, meta = self.predict_motion(reply_text, duration_sec, style)
+    def _write_motion_outputs(
+        self,
+        reply_text: str,
+        wav_path: Path,
+        style: str,
+        motion: np.ndarray,
+        meta: dict[str, Any],
+        duration_sec: float,
+        auto_style_plan: dict[str, Any] | None = None,
+    ) -> tuple[bool, dict[str, str], float]:
         timestamp = f"{legacy.now_id()}_{int(time.time() * 1000) % 1000:03d}"
         motion_path = V3_MOTION_OUTPUT_DIR / f"runtime_v3_{timestamp}_{style}.txt"
+        V3_PLAN_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        V3_MOTION_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         save_motion(motion_path, motion)
         safevalue_path = V3_SAFE_VALUE_OUTPUT_DIR / f"runtime_v3_{timestamp}_{style}.core31.json"
         safevalue_plan = convert_motion_to_safevalue(
@@ -570,10 +628,17 @@ class RuntimeV3Planner:
             "warnings": [
                 "Runtime V3 preview uses a neutral template motion instead of running MEDTalk neutral per utterance.",
                 "Visible V3 baseline uses a MEDTalk style anchor plus the learned micro residual because the original V3 model has weak standalone style separation.",
-                "Runtime V3 overwrite mode: no rule/profile teacher_behavior_plan overlay and no fixed style-visible event layer.",
+                "Runtime V3 overwrite mode: no fixed style-visible event layer.",
                 "Head/neck motion is derived from V3 174D neck controllers and written to head_motion_plan.json.",
             ],
         }
+        if auto_style_plan:
+            teacher_plan["auto_style_plan"] = auto_style_plan
+            teacher_plan["style_segments"] = auto_style_plan.get("segments", [])
+            teacher_plan["style"] = auto_style_plan.get("dominant_style", style)
+            teacher_plan["warnings"].append(
+                "Auto style routing is agreement-based weak supervision; it is a pseudo label, not a manually annotated style label."
+            )
         face_plan = {
             "schema_version": "runtime_v3_overwrite_1.0",
             "duration_sec": teacher_plan["duration_sec"],
@@ -583,8 +648,6 @@ class RuntimeV3Planner:
             "curve_stats": curve_stats,
         }
 
-        V3_PLAN_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-        V3_MOTION_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         plan_copy = V3_PLAN_OUTPUT_DIR / f"runtime_v3_plan_{timestamp}_{style}.json"
         legacy.UE_TEACHER_PLAN_PATH.parent.mkdir(parents=True, exist_ok=True)
         legacy.UE_TEACHER_PLAN_PATH.write_text(json.dumps(teacher_plan, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -600,6 +663,81 @@ class RuntimeV3Planner:
             "v3_plan_copy_path": legacy.to_ue_path(plan_copy),
         }, duration_sec
 
+    def write_behavior_plan(self, reply_text: str, wav_path: Path, style: str) -> tuple[bool, dict[str, str], float]:
+        self._load()
+        duration_sec = legacy.get_wav_duration_sec(wav_path)
+        motion, meta = self.predict_motion(reply_text, duration_sec, style)
+        return self._write_motion_outputs(reply_text, wav_path, style, motion, meta, duration_sec)
+
+    def write_segmented_behavior_plan(
+        self,
+        reply_text: str,
+        wav_path: Path,
+        style_plan: dict[str, Any],
+    ) -> tuple[bool, dict[str, str], float]:
+        self._load()
+        duration_sec = legacy.get_wav_duration_sec(wav_path)
+        segments = list(style_plan.get("segments") or [])
+        if not segments:
+            return self.write_behavior_plan(reply_text, wav_path, self.current_style)
+
+        total_text_len = max(1, sum(len(str(segment.get("text") or "")) for segment in segments))
+        motion_chunks: list[np.ndarray] = []
+        segment_meta: list[dict[str, Any]] = []
+        elapsed_sec = 0.0
+        for index, segment in enumerate(segments):
+            text = str(segment.get("text") or "").strip() or reply_text
+            style = legacy.normalize_teacher_style(segment.get("style_id"))
+            intensity = float(segment.get("intensity") or STYLE_INTENSITY.get(style, 0.55))
+            segment_wav_raw = str(segment.get("segment_wav_path") or "").strip()
+            segment_wav = Path(segment_wav_raw) if segment_wav_raw else None
+            if segment_wav is not None and segment_wav.exists() and segment_wav.is_file():
+                segment_duration = legacy.get_wav_duration_sec(segment_wav)
+            else:
+                segment_duration = duration_sec * (len(text) / total_text_len)
+            if index == len(segments) - 1:
+                segment_duration = max(0.08, duration_sec - elapsed_sec)
+            segment_duration = max(0.08, float(segment_duration))
+            motion, meta = self.predict_motion(text, segment_duration, style, intensity=intensity)
+            motion_chunks.append(motion)
+            meta.update(
+                {
+                    "segment_index": index,
+                    "segment_text": text,
+                    "segment_start_sec": round(elapsed_sec, 6),
+                    "segment_end_sec": round(elapsed_sec + segment_duration, 6),
+                    "segment_confidence": float(segment.get("confidence", 0.0)),
+                }
+            )
+            segment_meta.append(meta)
+            elapsed_sec += segment_duration
+
+        motion = concatenate_motion_segments(motion_chunks, blend_frames=8)
+        target_frames = max(2, int(round(duration_sec * self.fps)))
+        motion = resample_motion(motion, target_frames)
+        dominant_style = legacy.normalize_teacher_style(style_plan.get("dominant_style") or self.current_style)
+        meta = {
+            "style": dominant_style,
+            "duration_sec": round(duration_sec, 6),
+            "frames": int(motion.shape[0]),
+            "dim": int(motion.shape[1]),
+            "auto_style_router": style_plan.get("source", "agreement_based_weak_style_router"),
+            "segment_count": len(segments),
+            "segment_meta": segment_meta,
+        }
+        style_plan = dict(style_plan)
+        style_plan["audio_duration_sec"] = round(duration_sec, 6)
+        style_plan["motion_frame_count"] = int(motion.shape[0])
+        return self._write_motion_outputs(
+            reply_text=reply_text,
+            wav_path=wav_path,
+            style=dominant_style,
+            motion=motion,
+            meta=meta,
+            duration_sec=duration_sec,
+            auto_style_plan=style_plan,
+        )
+
 
 V3_PLANNER = RuntimeV3Planner()
 COSY_SYNTH = CosyVoice3Synthesizer()
@@ -614,6 +752,8 @@ class RuntimeV3DialogueBackend(run_server_profiled.ProfiledDialogueBackend):
         session_id = str(payload.get("session_id") or "default")
         selected = payload.get("teacher_style") or payload.get("teacher_style_name") or self.teacher_style_by_session.get(session_id)
         V3_PLANNER.current_style = legacy.normalize_teacher_style(selected)
+        V3_PLANNER.pending_style_plan = None
+        V3_PLANNER.pending_style_plan_text = ""
         response = super().handle_chat(payload)
         response["runtime_engine"] = "runtime_v3_preview"
         response["runtime_style"] = V3_PLANNER.current_style
@@ -627,6 +767,8 @@ class RuntimeV3DialogueBackend(run_server_profiled.ProfiledDialogueBackend):
             response["v3_curve_stats"] = teacher_plan.get("curve_stats", {})
             response["v3_head_event_count"] = len(teacher_plan.get("head_events", []))
             response["v3_neck_stats"] = teacher_plan.get("neck_controller_stats", {})
+            response["auto_style_plan"] = teacher_plan.get("auto_style_plan", {})
+            response["style_segments"] = teacher_plan.get("style_segments", [])
         except Exception:
             response["v3_motion_path"] = response.get("v3_motion_path") or ""
         return response
@@ -641,19 +783,66 @@ class RuntimeV3DialogueBackend(run_server_profiled.ProfiledDialogueBackend):
             response["tts_style_prompt"] = STYLE_TTS_PROMPTS[style]
             return response
 
+    def synthesize_segmented_speech(
+        self,
+        style_plan: dict[str, Any],
+        wav_path: Path,
+        warnings: list[str],
+    ) -> str:
+        segments = list(style_plan.get("segments") or [])
+        if not segments:
+            raise ValueError("Auto style plan has no segments.")
+        V3_SEGMENT_AUDIO_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        timestamp = f"{legacy.now_id()}_{int(time.time() * 1000) % 1000:03d}"
+        segment_paths: list[Path] = []
+        for index, segment in enumerate(segments):
+            text = legacy.prepare_text_for_a2f_tts(str(segment.get("text") or "").strip())
+            if not text:
+                continue
+            style = legacy.normalize_teacher_style(segment.get("style_id"))
+            segment_path = V3_SEGMENT_AUDIO_OUTPUT_DIR / f"{timestamp}_{index:02d}_{style}.wav"
+            COSY_SYNTH.synthesize(text, style, segment_path)
+            segment["segment_wav_path"] = str(segment_path)
+            segment["tts_text"] = text
+            segment_paths.append(segment_path)
+        if not segment_paths:
+            raise ValueError("No non-empty text segments for segmented TTS.")
+        concatenate_wav_files(segment_paths, wav_path)
+        warnings.append(
+            f"Auto style router generated {len(segment_paths)} speech/motion segment(s); dominant style={style_plan.get('dominant_style')}."
+        )
+        return "cosyvoice3_segmented"
+
     def synthesize_speech(self, text: str, wav_path: Path, warnings: list[str]) -> str:
+        style_plan = plan_reply_styles(text, fallback_style=V3_PLANNER.current_style)
+        V3_PLANNER.pending_style_plan = None
+        V3_PLANNER.pending_style_plan_text = ""
+        try:
+            engine = self.synthesize_segmented_speech(style_plan, wav_path, warnings)
+            V3_PLANNER.pending_style_plan = style_plan
+            V3_PLANNER.pending_style_plan_text = text
+            V3_PLANNER.current_style = legacy.normalize_teacher_style(style_plan.get("dominant_style"))
+            return engine
+        except Exception as exc:  # noqa: BLE001 - keep v3 backend alive for testing.
+            warnings.append(f"Segmented CosyVoice3 failed, trying single-style CosyVoice3: {exc}")
         tts_text = legacy.prepare_text_for_a2f_tts(text)
         if tts_text != text:
             warnings.append("TTS text normalized for smoother A2F playback.")
         try:
             COSY_SYNTH.synthesize(tts_text, V3_PLANNER.current_style, wav_path)
-            return "cosyvoice3"
+            V3_PLANNER.pending_style_plan = style_plan
+            V3_PLANNER.pending_style_plan_text = text
+            V3_PLANNER.current_style = legacy.normalize_teacher_style(style_plan.get("dominant_style"))
+            return "cosyvoice3_auto_style_single_audio"
         except Exception as exc:  # noqa: BLE001 - keep v3 backend alive for testing.
             warnings.append(f"CosyVoice3 failed, falling back to Edge/SAPI: {exc}")
             return super().synthesize_speech(text, wav_path, warnings)
 
 
 def write_runtime_v3_behavior_plans(reply_text: str, wav_path: Path) -> tuple[bool, dict[str, str], float]:
+    plan = V3_PLANNER.pending_style_plan
+    if plan and V3_PLANNER.pending_style_plan_text == reply_text:
+        return V3_PLANNER.write_segmented_behavior_plan(reply_text, wav_path, plan)
     return V3_PLANNER.write_behavior_plan(reply_text, wav_path, V3_PLANNER.current_style)
 
 
