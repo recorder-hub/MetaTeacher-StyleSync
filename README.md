@@ -1,75 +1,57 @@
-﻿# MetaTeacher / StyleSync
+# MetaTeacher-StyleSync
 
-MetaTeacher is a prototype for style-conditioned conversation, speech synthesis, and 3D facial-animation playback for digital human teachers. The released code contains the Unreal Engine C++ runtime components, local dialogue backend, SafeValue facial-motion conversion scripts, and the paper source used for the StyleSync manuscript.
+MetaTeacher-StyleSync is a prototype system for style-conditioned digital human teaching. It connects a local dialogue backend with an Unreal Engine runtime so that a digital teacher can respond to user input, switch between classroom-oriented speaking styles, and drive facial animation in real time.
 
-## What is included
+## Overview
 
-- `ue_project/Source`: Unreal Engine C++ runtime code for dialogue UI, gaze control, Control Rig/SafeValue playback, and teacher behavior components.
+The project focuses on five teacher-style labels:
+
+- Calm Explain
+- Encouraging Smile
+- Questioning Prompt
+- Correction Serious
+- Thinking Pause
+
+Each style is used consistently by the dialogue backend and the Unreal Engine frontend. The current runtime includes a style selector, chat interface, speech/motion response pipeline, gaze behavior, and Control Rig based facial playback.
+
+## System Components
+
+The prototype is built around the following components:
+
+- **LLM dialogue**: the backend supports a local Ollama-based LLM interface. The default local model configuration used in development is `qwen2.5:32b`.
+- **Speech synthesis**: CosyVoice3 is used as the main TTS engine for generating teacher speech.
+- **Facial motion generation**: MEDTalk is used to produce MetaHuman-style 174D facial-controller motion. The runtime combines MEDTalk neutral/style-anchor motion with the StyleSync residual module and converts the result into UE-playable SafeValue Control Rig data.
+- **Teacher utterance source**: EduChat is used as a source of Chinese classroom-style teacher utterances for pseudo-supervised data construction.
+- **Rendering/runtime**: Unreal Engine, MetaHuman-compatible characters, and Control Rig are used for interactive digital human playback.
+
+## Repository Layout
+
+- `backend`: local Python backend for dialogue, style selection, and runtime response orchestration.
+- `ue_project/Source`: Unreal Engine C++ components for the dialogue UI, gaze control, and facial playback.
 - `ue_project/Config`: Unreal Engine project configuration.
-- `ue_project/Saved/MetaTeacher/scripts`: selected UE Python setup and conversion scripts.
-- `backend`: local Python backend for dialogue, style selection, speech/motion orchestration, and SafeValue conversion.
-- `paper`: LaTeX source and figures for the current manuscript.
-- `docs`: setup notes and asset-release policy.
+- `ue_project/Saved/MetaTeacher/scripts`: utility scripts for setting up and testing the runtime pipeline.
+- `docs`: setup notes and asset usage notes.
 
-## What is not included
+## Quick Start
 
-This public package intentionally excludes MetaHuman assets, custom character meshes, grooms, clothing, materials, textures, generated audio, generated motion JSON, cache folders, logs, and binary build products. These assets are not required to understand the code and should not be uploaded to a public repository without the corresponding license and permission.
-
-## Local asset requirement
-
-To run the UE demo locally, import or keep a MetaHuman-compatible character at:
-
-```text
-/Game/MetaHumans/NewMetaHumanCharacter
-```
-
-Then run the setup script in Unreal Editor to bind the local character to the expected teacher blueprint path:
-
-```python
-exec(open(r"<PROJECT_DIR>\Saved\MetaTeacher\scripts\prepare_public_release_replace_teacher.py", encoding="utf-8").read())
-```
-
-For a clean public clone, copy the script from:
-
-```text
-ue_project/Saved/MetaTeacher/scripts/prepare_public_release_replace_teacher.py
-```
-
-and update the local project path in the script if necessary.
-
-## Backend quick start
-
-The current V3 style-sync backend entry point is:
+Start the backend:
 
 ```bat
 backend\start_backend_v3_style_sync.bat
 ```
 
-The UE dialogue UI expects a local backend endpoint compatible with:
+The Unreal frontend expects the local chat endpoint:
 
 ```text
 http://127.0.0.1:8000/chat
 ```
 
-The backend may depend on local installations of CosyVoice, MEDTalk, and generated model/data files. Those heavyweight models and datasets are not included in this public package.
+Open the Unreal project, compile the C++ module, and add the dialogue UI actor to the target level. If you use a local MetaHuman-compatible character, run the setup script from the Unreal Python console:
 
-## Paper package
-
-The LaTeX source is under:
-
-```text
-paper\main.tex
+```python
+exec(open(r"<PROJECT_DIR>\Saved\MetaTeacher\scripts\prepare_public_release_replace_teacher.py", encoding="utf-8").read())
 ```
 
-The algorithm uses `\texttt{label_bases}` and `\texttt{metadata}` because they are data object names in pseudocode, not mathematical variables.
+## Notes
 
-## GitHub release note
-
-Before publishing, verify that the repository does not contain:
-
-- `Content/MetaHumans`
-- custom character folders
-- `.uasset` or `.umap` files containing private character assets
-- `Binaries`, `Intermediate`, `DerivedDataCache`, `.vs`, `Saved/Logs`
-- generated speech, generated motion JSON, and local model weights
-
+This repository is intended to share the implementation structure of the MetaTeacher-StyleSync prototype. Runtime quality depends on the local speech synthesis, facial-motion generation, and Unreal Engine assets configured on the user's machine.

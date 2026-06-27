@@ -1,4 +1,6 @@
 @echo off
+REM Legacy backend entry. The V3 StyleSync + CosyVoice path is start_backend_v3_style_sync.bat.
 cd /d %~dp0
-"D:\anaconda3\python.exe" run_server_profiled.py --host 127.0.0.1 --port 8000 --llm-provider ollama --ollama-model qwen2.5:32b --tts-engine edge --edge-tts-voice zh-CN-XiaoyiNeural --edge-tts-rate=-3%% --edge-tts-pitch=+0Hz --edge-tts-sample-rate 48000
+if "%PYTHON_EXE%"=="" set PYTHON_EXE=python
+"%PYTHON_EXE%" run_server_profiled.py --host 127.0.0.1 --port 8000 --llm-provider ollama --ollama-model qwen2.5:32b
 pause

@@ -17,7 +17,7 @@ If the project is already open and an asset is locked, close the editor and run 
 ## Backend
 
 1. Install the Python dependencies used by your local CosyVoice/MEDTalk environment.
-2. Update local paths in `backend/start_backend_v3_style_sync.bat` if necessary.
+2. Set `PYTHON_EXE` to the Python environment used by your local CosyVoice/MEDTalk setup if the default `python` command is not suitable.
 3. Start the backend:
 
 ```bat
@@ -41,4 +41,3 @@ The runtime UI uses five classroom-oriented style labels:
 - `thinking_pause`
 
 The backend synchronizes the selected label with dialogue prompt style, speech prompt style, and facial-motion generation.
-

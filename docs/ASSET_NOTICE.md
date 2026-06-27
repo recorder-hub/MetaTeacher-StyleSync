@@ -1,26 +1,15 @@
-# Asset Notice
+# Asset Notes
 
-This package is prepared for source-code release only.
-
-The following categories are intentionally excluded:
-
-- MetaHuman character assets.
-- Custom teacher character meshes, textures, materials, clothing, and grooms.
-- Generated facial-motion JSON files and generated audio files.
-- Local MEDTalk/CosyVoice weights and generated datasets.
-- Unreal binary build products and cache folders.
-
-The runtime code expects the user to provide a local MetaHuman-compatible character under:
+This repository contains code and setup scripts for the MetaTeacher-StyleSync prototype. It is designed to work with a local MetaHuman-compatible character, which can be placed under:
 
 ```text
 /Game/MetaHumans/NewMetaHumanCharacter
 ```
 
-The setup script can then duplicate the local character blueprint to:
+The setup script can duplicate the local character blueprint to:
 
 ```text
 /Game/MetaHumans/teacher/BP_teacher_1
 ```
 
-Do not commit private character assets or third-party assets unless their license explicitly allows public redistribution.
-
+Use assets and model files according to their own licenses.
